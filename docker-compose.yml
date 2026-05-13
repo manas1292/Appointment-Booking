@@ -1,0 +1,74 @@
+version: "3.9"
+
+services:
+  # ── MongoDB ──────────────────────────────────────────────────────────────────
+  mongo:
+    image: mongo:7
+    container_name: appointy-mongo
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - appointy-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend ──────────────────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+    container_name: appointy-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      # Override MONGODB_URI to point at the mongo service
+      MONGODB_URI: mongodb://mongo:27017
+      ALLOWED_ORIGINS: http://localhost:5173,http://localhost:5174
+    ports:
+      - "4000:4000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - appointy-net
+
+  # ── Frontend (Patient portal) ─────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_BACKEND_URL: http://localhost:4000
+    container_name: appointy-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
+    networks:
+      - appointy-net
+
+  # ── Admin portal ──────────────────────────────────────────────────────────
+  admin:
+    build:
+      context: ./admin
+      args:
+        VITE_BACKEND_URL: http://localhost:4000
+    container_name: appointy-admin
+    restart: unless-stopped
+    ports:
+      - "5174:80"
+    depends_on:
+      - backend
+    networks:
+      - appointy-net
+
+volumes:
+  mongo_data:
+
+networks:
+  appointy-net:
+    driver: bridge
